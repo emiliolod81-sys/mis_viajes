@@ -33,6 +33,7 @@
   <script>
     const STORAGE_KEY = 'mis_viajes_app_v6';
     const GEMINI_KEY_STORAGE = 'mis_viajes_gemini_key';
+    const GROQ_KEY_STORAGE = 'mis_viajes_groq_key';
 
     const CURRENCY_RATES = {
       EUR: { label: 'Euro (EUR)', rate: 1, symbol: '€' },
@@ -219,6 +220,48 @@
           wikiTitle: 'Museo de las Confluencias',
           wikiLang: 'es',
           photo: ''
+        },
+        {
+          id: 'lyon-6',
+          title: 'Teatro Galo-Romano de Fourvière',
+          category: 'Monumento',
+          price: 'Gratis',
+          isFree: true,
+          reservation: false,
+          duration: '45 - 60 min',
+          description: 'El teatro romano más antiguo de Francia, construido en el siglo I a. C. en la ladera de la colina de Fourvière. Conserva gran parte de sus gradas de piedra y sigue utilizándose cada verano para conciertos y festivales como las Nuits de Fourvière.',
+          tips: 'Está a solo 5 minutos a pie de la Basílica de Fourvière, así que lo ideal es combinar ambas visitas en la misma subida. La entrada al recinto arqueológico al aire libre es totalmente gratuita.',
+          wikiTitle: 'Teatro antiguo de Fourvière',
+          wikiLang: 'es',
+          photo: ''
+        },
+        {
+          id: 'lyon-7',
+          title: 'Barrio de la Croix-Rousse',
+          category: 'Barrio',
+          price: 'Gratis',
+          isFree: true,
+          reservation: false,
+          duration: '1.5 - 2 h',
+          description: 'Conocido como "la colina que trabaja", este histórico barrio bohemio fue el centro de los tejedores de seda (canuts). Sus calles empinadas esconden murales gigantes como el Mur des Canuts, talleres de diseñadores independientes, mercados callejeros y traboules espectaculares como la Cour des Voraces.',
+          tips: 'Sube en metro hasta la parada Croix-Rousse y baja paseando poco a poco hacia la Place des Terreaux para evitar la cuesta arriba. No te pierdas el mirador de la Place Bellevue.',
+          wikiTitle: 'La Croix-Rousse',
+          wikiLang: 'es',
+          photo: ''
+        },
+        {
+          id: 'lyon-8',
+          title: 'Place des Terreaux y Museo de Bellas Artes',
+          category: 'Plaza',
+          price: 'Gratis (plaza) / ~8 € (museo)',
+          isFree: true,
+          reservation: false,
+          duration: '45 min - 2 h',
+          description: 'Una de las plazas más monumentales de Lyon, presidida por el elegante Ayuntamiento, la espectacular fuente de Bartholdi (autor de la Estatua de la Libertad) y el Palacio de Saint-Pierre, que alberga uno de los mejores museos de bellas artes de Francia.',
+          tips: 'La plaza tiene mucho ambiente a cualquier hora del día, especialmente al anochecer cuando se iluminan las fachadas y la fuente. Si entras al museo, no dejes de ver su claustro interior ajardinado.',
+          wikiTitle: 'Place des Terreaux',
+          wikiLang: 'es',
+          photo: ''
         }
       ],
       plan: [],
@@ -265,7 +308,13 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return structuredClone(defaultState);
         const parsed = JSON.parse(raw);
-        return { ...structuredClone(defaultState), ...parsed };
+        const merged = { ...structuredClone(defaultState), ...parsed };
+        // Actualiza automáticamente los recomendados antiguos de Lyon si hay menos de 8
+        const lyonTrip = (merged.trips || []).find(t => t.id === DEFAULT_LYON_TRIP.id);
+        if (lyonTrip && (!Array.isArray(lyonTrip.recommendations) || lyonTrip.recommendations.length < DEFAULT_LYON_TRIP.recommendations.length)) {
+          lyonTrip.recommendations = structuredClone(DEFAULT_LYON_TRIP.recommendations);
+        }
+        return merged;
       } catch (e) {
         return structuredClone(defaultState);
       }
@@ -528,7 +577,7 @@
       }
       if (!silent) showToast(`Buscando imprescindibles de ${trip.name}...`);
       try {
-        const prompt = `Dame TODOS los lugares verdaderamente imprescindibles para visitar en ${trip.name} (entre 6 y 15 sitios según el tamaño y riqueza turística de la ciudad; no limites artificialmente la lista si merece más). Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "title", "category" (Monumento, Museo, Plaza, Parque o Barrio), "price" ("Gratis" o precio aproximado ej. "~12 €"), "isFree" (true o false), "reservation" (true o false), "duration" (ej. "1.5 - 2 h"), "description" (párrafo completo de 3-4 frases explicando qué es, su historia o interés y qué ver exactamente dentro/alrededor), "tips" (consejos prácticos detallados de 2-3 frases: mejor hora para evitar colas, cómo llegar o combinarlo, trucos para ahorrar dinero o si merece la pena reservar) y "wikiTitle" (nombre exacto del artículo en Wikipedia en español).`;
+        const prompt = `Dame los lugares verdaderamente imprescindibles para visitar en ${trip.name}: MÍNIMO 8 sitios y MÁXIMO 15 sitios según el tamaño y riqueza turística de la ciudad. Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "title", "category" (Monumento, Museo, Plaza, Parque o Barrio), "price" ("Gratis" o precio aproximado ej. "~12 €"), "isFree" (true o false), "reservation" (true o false), "duration" (ej. "1.5 - 2 h"), "description" (párrafo completo de 3-4 frases explicando qué es, su historia o interés y qué ver exactamente dentro/alrededor), "tips" (consejos prácticos detallados de 2-3 frases: mejor hora para evitar colas, cómo llegar o combinarlo, trucos para ahorrar dinero o si merece la pena reservar) y "wikiTitle" (nombre exacto del artículo en Wikipedia en español).`;
         const raw = await callGemini(prompt, 'Eres un guía de viajes experto. Responde únicamente con un array JSON válido.', null, true);
         const parsed = extractJsonArray(raw);
         if (!parsed.length) throw new Error('Sin resultados');
@@ -713,52 +762,110 @@
       }
     }
 
+    function getGroqApiKey() {
+      try {
+        return (localStorage.getItem(GROQ_KEY_STORAGE) || '').trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
     function saveGeminiApiKey() {
       const inp = document.getElementById('gemini-key-input');
+      const groqInp = document.getElementById('groq-key-input');
       const val = (inp ? inp.value : '').trim();
+      const groqVal = (groqInp ? groqInp.value : '').trim();
       try {
         localStorage.setItem(GEMINI_KEY_STORAGE, val);
+        localStorage.setItem(GROQ_KEY_STORAGE, groqVal);
       } catch (e) {}
       const details = document.getElementById('gemini-key-details');
       const summary = document.getElementById('gemini-key-summary');
-      if (details) details.open = !val;
-      if (summary) summary.textContent = val ? '🔑 API Key guardada · Cambiar' : '🔑 Configurar API Key';
-      showToast(val ? 'Clave de Gemini guardada' : 'Clave eliminada');
+      const hasAny = !!(val || groqVal);
+      if (details) details.open = !hasAny;
+      if (summary) summary.textContent = hasAny ? '🔑 API Keys guardadas · Cambiar' : '🔑 Configurar API Keys';
+      showToast(hasAny ? 'Claves guardadas' : 'Claves eliminadas');
     }
+
+    async function callGroq(prompt, systemInstruction = '', history = null, expectJson = false) {
+      const groqKey = getGroqApiKey();
+      if (!groqKey) throw new Error('NO_GROQ_KEY');
+      const messages = [];
+      if (systemInstruction) messages.push({ role: 'system', content: systemInstruction });
+      if (Array.isArray(history) && history.length) {
+        for (const m of history) {
+          const text = (m.parts && m.parts[0] && m.parts[0].text) || '';
+          messages.push({ role: m.role === 'model' ? 'assistant' : 'user', content: text });
+        }
+      } else {
+        messages.push({ role: 'user', content: prompt });
+      }
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${groqKey}`
+        },
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          messages,
+          temperature: 0.4,
+          ...(expectJson ? { response_format: { type: 'json_object' } } : {})
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error((data && data.error && data.error.message) ? data.error.message : `Groq HTTP ${res.status}`);
+      }
+      const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+      if (!text) throw new Error('Sin respuesta de Groq');
+      return text;
+    }
+
     async function callGemini(prompt, systemInstruction = '', history = null, expectJson = false) {
       const apiKey = getGeminiApiKey();
-      if (!apiKey) throw new Error('NO_API_KEY');
-      const models = ['gemini-3.5-flash-lite'];
-      const contents = Array.isArray(history) && history.length
-        ? history
-        : [{ role: 'user', parts: [{ text: prompt }] }];
-      const payload = {
-        contents,
-        ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
-        ...(expectJson ? { generationConfig: { responseMimeType: 'application/json' } } : {})
-      };
+      const groqKey = getGroqApiKey();
+      if (!apiKey && !groqKey) throw new Error('NO_API_KEY');
       let lastError = 'Error al conectar con Gemini';
-      for (const model of models) {
-        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      if (apiKey) {
+        const models = ['gemini-3.5-flash-lite'];
+        const contents = Array.isArray(history) && history.length
+          ? history
+          : [{ role: 'user', parts: [{ text: prompt }] }];
+        const payload = {
+          contents,
+          ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+          ...(expectJson ? { generationConfig: { responseMimeType: 'application/json' } } : {})
+        };
+        for (const model of models) {
+          const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+          try {
+            const res = await fetch(apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            if (!res.ok || data.error) {
+              lastError = (data && data.error && data.error.message) ? data.error.message : `HTTP ${res.status}`;
+              continue;
+            }
+            const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+            if (!text) {
+              lastError = 'Sin respuesta de Gemini';
+              continue;
+            }
+            return text;
+          } catch (err) {
+            lastError = err && err.message ? err.message : 'Error de red';
+          }
+        }
+      }
+      if (groqKey) {
         try {
-          const res = await fetch(apiUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload)
-          });
-          const data = await res.json();
-          if (!res.ok || data.error) {
-            lastError = (data && data.error && data.error.message) ? data.error.message : `HTTP ${res.status}`;
-            continue;
-          }
-          const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-          if (!text) {
-            lastError = 'Sin respuesta de Gemini';
-            continue;
-          }
-          return text;
-        } catch (err) {
-          lastError = err && err.message ? err.message : 'Error de red';
+          return await callGroq(prompt, systemInstruction, history, expectJson);
+        } catch (groqErr) {
+          lastError = `${lastError} · Respaldo Groq: ${groqErr.message}`;
         }
       }
       throw new Error(lastError);
@@ -805,6 +912,8 @@
       const trip = getActiveTrip();
       const tripName = trip ? trip.name : 'tu destino';
       const savedKey = getGeminiApiKey();
+      const savedGroqKey = getGroqApiKey();
+      const hasAnyKey = !!(savedKey || savedGroqKey);
       const root = document.getElementById('modal-root');
       window.__geminiHistory = [];
       window.__lastGeminiReply = '';
@@ -832,18 +941,18 @@
             <div id="gemini-chat-history" class="hidden max-h-64 overflow-y-auto space-y-2 p-2 rounded-2xl border border-slate-200/70 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40"></div>
             <div id="gemini-share-actions" class="${hasReply ? '' : 'hidden'} space-y-2">
               <button id="gemini-save-food-btn" onclick="extractAndSaveFromGeminiChat()" class="hidden w-full py-2 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 text-xs font-bold">💾 Guardar sitios mencionados en Comer</button>
-              <div class="grid grid-cols-2 gap-2">
-                <button onclick="shareGeminiWhatsApp()" class="py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">📲 WhatsApp</button>
-                <button onclick="copyGeminiResponse()" class="py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold">📋 Copiar</button>
-              </div>
-            </div>
-            <textarea id="gemini-prompt" rows="4" placeholder="Escribe tu pregunta o contrapregunta..." class="w-full min-h-[96px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs leading-relaxed outline-none resize-y">${escapeHtml(prefill)}</textarea>
-            <button id="gemini-send-btn" onclick="sendGeminiPrompt()" class="w-full py-2.5 rounded-xl bg-teal-600 text-white text-xs font-bold">Enviar a Gemini</button>
-            <details id="gemini-key-details" ${savedKey ? '' : 'open'} class="pt-1 border-t border-slate-200 dark:border-slate-800">
-              <summary id="gemini-key-summary" class="text-[10px] font-bold text-slate-400 cursor-pointer select-none">${savedKey ? '🔑 API Key guardada · Cambiar' : '🔑 Configurar API Key'}</summary>
+            <details id="gemini-key-details" ${hasAnyKey ? '' : 'open'} class="pt-1 border-t border-slate-200 dark:border-slate-800">
+              <summary id="gemini-key-summary" class="text-[10px] font-bold text-slate-400 cursor-pointer select-none">${hasAnyKey ? '🔑 API Keys guardadas · Cambiar' : '🔑 Configurar API Keys'}</summary>
               <div class="space-y-2 mt-2 pb-1">
-                <input id="gemini-key-input" type="password" value="${escapeHtml(savedKey)}" placeholder="AIza..." class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs outline-none" />
-                <button onclick="saveGeminiApiKey()" class="w-full py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold">Guardar API Key</button>
+                <div>
+                  <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Gemini API Key (Principal)</label>
+                  <input id="gemini-key-input" type="password" value="${escapeHtml(savedKey)}" placeholder="AIza..." class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs outline-none" />
+                </div>
+                <div>
+                  <label class="block text-[9px] font-bold text-slate-400 uppercase mb-0.5">Groq API Key (Respaldo automático gratis)</label>
+                  <input id="groq-key-input" type="password" value="${escapeHtml(savedGroqKey)}" placeholder="gsk_... (opcional, console.groq.com)" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs outline-none" />
+                </div>
+                <button onclick="saveGeminiApiKey()" class="w-full py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-bold">Guardar API Keys</button>
               </div>
             </details>
           </div>
@@ -1627,7 +1736,7 @@
           content = `
             <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 p-6 text-center space-y-3">
               <p class="text-sm font-bold">Aún no hay sitios recomendados para ${escapeHtml(trip.name)}.</p>
-              <button onclick="generateTripRecommendations('${trip.id}')" class="w-full py-2.5 rounded-xl bg-teal-600 text-white text-xs font-bold">✨ Generar recomendados con Gemini</button>
+              <button onclick="generateTripRecommendations('${trip.id}')" class="w-full py-2.5 rounded-xl bg-teal-600 text-white text-xs font-bold">🔄 Generar / Reintentar recomendados</button>
               <div class="flex gap-2 justify-center pt-1">
                 <button onclick="openMapsUrl('que ver en ${escapeHtml(trip.name)}')" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300">Google Maps</button>
               </div>
@@ -1662,7 +1771,7 @@
                   </div>`;
               }).join('')}
               <button onclick="openMapsUrl('que ver en ${escapeHtml(trip.name)}')" class="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">🔍 Ver más imprescindibles en Google Maps</button>
-              <button onclick="generateTripRecommendations('${trip.id}')" class="w-full py-2.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-xs font-bold text-teal-700 dark:text-teal-300">✨ Regenerar recomendados con Gemini</button>
+              <button onclick="generateTripRecommendations('${trip.id}')" class="w-full py-2.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-xs font-bold text-teal-700 dark:text-teal-300">🔄 Reintentar / Regenerar recomendados</button>
             </div>`;
         }
       } else {
