@@ -722,7 +722,7 @@
     async function callGemini(prompt, systemInstruction = '', history = null) {
       const apiKey = getGeminiApiKey();
       if (!apiKey) throw new Error('NO_API_KEY');
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const models = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
       const contents = Array.isArray(history) && history.length
         ? history
         : [{ role: 'user', parts: [{ text: prompt }] }];
@@ -730,19 +730,31 @@
         contents,
         ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {})
       };
-      const res = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        const msg = (data && data.error && data.error.message) ? data.error.message : `HTTP ${res.status}`;
-        throw new Error(msg);
+      let lastError = 'Error al conectar con Gemini';
+      for (const model of models) {
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        try {
+          const res = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (!res.ok || data.error) {
+            lastError = (data && data.error && data.error.message) ? data.error.message : `HTTP ${res.status}`;
+            continue;
+          }
+          const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
+          if (!text) {
+            lastError = 'Sin respuesta de Gemini';
+            continue;
+          }
+          return text;
+        } catch (err) {
+          lastError = err && err.message ? err.message : 'Error de red';
+        }
       }
-      const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
-      if (!text) throw new Error('Sin respuesta de Gemini');
-      return text;
+      throw new Error(lastError);
     }
 
     function resetGeminiChat() {
