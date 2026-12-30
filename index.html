@@ -758,7 +758,7 @@
                 <button onclick="copyGeminiResponse()" class="py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-xs font-bold">📋 Copiar</button>
               </div>
             </div>
-            <textarea id="gemini-prompt" rows="2" placeholder="Escribe tu pregunta o contrapregunta..." class="w-full rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2 text-xs outline-none">${escapeHtml(prefill)}</textarea>
+            <textarea id="gemini-prompt" rows="4" placeholder="Escribe tu pregunta o contrapregunta..." class="w-full min-h-[96px] rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs leading-relaxed outline-none resize-y">${escapeHtml(prefill)}</textarea>
             <button id="gemini-send-btn" onclick="sendGeminiPrompt()" class="w-full py-2.5 rounded-xl bg-teal-600 text-white text-xs font-bold">Enviar a Gemini</button>
             <details id="gemini-key-details" ${savedKey ? '' : 'open'} class="pt-1 border-t border-slate-200 dark:border-slate-800">
               <summary id="gemini-key-summary" class="text-[10px] font-bold text-slate-400 cursor-pointer select-none">${savedKey ? '🔑 API Key guardada · Cambiar' : '🔑 Configurar API Key'}</summary>
@@ -1358,11 +1358,11 @@
         tapas: 'bares de tapas, cervecerías o sitios reales para tomar algo'
       };
       const kindLabel = kindMap[kind] || kindMap.restaurantes;
-      box.innerHTML = `<div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 p-4 text-center text-xs font-semibold text-slate-500">📍 Obteniendo tu ubicación y consultando a Gemini...</div>`;
-
-      const fetchWithCoords = async (coordsText) => {
+      const fetchWithCoords = async (coordsText, isGps) => {
         try {
-          const prompt = `Recomiéndame 5 ${kindLabel} cerca de ${coordsText}. Responde SOLO un JSON válido con un array de objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional ni markdown.`;
+          const prompt = isGps
+            ? `El usuario está AHORA MISMO en las coordenadas GPS exactas: ${coordsText}. Recomiéndame 5 ${kindLabel} que estén físicamente a menos de 1 km de esas coordenadas (NO uses ninguna otra ciudad). Responde SOLO un JSON válido con un array de objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional ni markdown.`
+            : `Recomiéndame 5 ${kindLabel} en ${coordsText}. Responde SOLO un JSON válido con un array de objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional ni markdown.`;
           const raw = await callGemini(prompt, 'Eres un experto gastronómico local. Responde únicamente con un array JSON válido.');
           const cleaned = raw.replace(/```json|```/g, '').trim();
           const parsed = JSON.parse(cleaned);
@@ -1376,12 +1376,12 @@
 
       if (navigator.geolocation) {
         navigator.geolocation.getCurrentPosition(
-          (pos) => fetchWithCoords(`las coordenadas lat ${pos.coords.latitude.toFixed(5)}, lon ${pos.coords.longitude.toFixed(5)} (en ${trip.name})`),
-          () => fetchWithCoords(`el centro de ${trip.name}`),
-          { timeout: 6000 }
+          (pos) => fetchWithCoords(`${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`, true),
+          () => fetchWithCoords(`el centro de ${trip.name}`, false),
+          { enableHighAccuracy: true, timeout: 8000 }
         );
       } else {
-        fetchWithCoords(`el centro de ${trip.name}`);
+        fetchWithCoords(`el centro de ${trip.name}`, false);
       }
     }
 
@@ -1406,7 +1406,7 @@
               ${r.note ? `<p class="text-xs text-slate-600 dark:text-slate-300">${escapeHtml(r.note)}</p>` : ''}
               <div class="flex gap-2">
                 <button onclick="saveGeminiRestaurant(${i})" class="flex-1 py-1.5 rounded-xl text-[11px] font-bold ${isSaved ? 'bg-emerald-600 text-white' : 'bg-teal-600 text-white'}">${isSaved ? '✓ Guardado' : '+ Guardar en lista'}</button>
-                <button onclick="openMapsUrl('${escapeHtml(r.name + ' ' + trip.name)}')" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">Maps</button>
+                <button onclick="openMapsUrl('${escapeHtml(r.name + ' ' + (r.zone || ''))}')" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold">Maps</button>
               </div>
             </div>`;
         }).join('')}`;
