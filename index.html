@@ -722,7 +722,7 @@
     async function callGemini(prompt, systemInstruction = '', history = null) {
       const apiKey = getGeminiApiKey();
       if (!apiKey) throw new Error('NO_API_KEY');
-      const models = ['gemini-3-flash-preview', 'gemini-2.5-flash'];
+      const models = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
       const contents = Array.isArray(history) && history.length
         ? history
         : [{ role: 'user', parts: [{ text: prompt }] }];
