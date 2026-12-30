@@ -53,14 +53,21 @@
     function extractJsonArray(rawText) {
       if (!rawText) throw new Error('Respuesta vacía');
       const cleaned = rawText.replace(/```json|```/gi, '').trim();
+      try {
+        const direct = JSON.parse(cleaned);
+        if (Array.isArray(direct)) return direct;
+        if (direct && typeof direct === 'object') {
+          const firstArray = Object.values(direct).find(v => Array.isArray(v));
+          if (firstArray) return firstArray;
+        }
+      } catch (e) {}
       const start = cleaned.indexOf('[');
       const end = cleaned.lastIndexOf(']');
-      if (start === -1 || end === -1 || end <= start) {
-        throw new Error('No se encontró un array JSON en la respuesta');
+      if (start !== -1 && end !== -1 && end > start) {
+        const parsed = JSON.parse(cleaned.slice(start, end + 1));
+        if (Array.isArray(parsed)) return parsed;
       }
-      const parsed = JSON.parse(cleaned.slice(start, end + 1));
-      if (!Array.isArray(parsed)) throw new Error('El JSON no es un array');
-      return parsed;
+      throw new Error('No se encontró un array JSON en la respuesta');
     }
 
     function detectTripCurrency(trip) {
@@ -498,14 +505,14 @@
       };
       state.trips.push(newTrip);
       state.activeTripId = newTrip.id;
-      state.activeTab = 'inicio';
+      state.activeTab = 'ver';
       state.verSubTab = 'recs';
       state.selectedPlanDay = 'unassigned';
       saveState();
       closeModal();
       renderApp();
       if (getGeminiApiKey()) {
-        generateTripRecommendations(newTrip.id, true);
+        generateTripRecommendations(newTrip.id, false);
       } else {
         showToast('Viaje creado. Configura tu API Key para autogenerar sitios.');
       }
@@ -521,8 +528,8 @@
       }
       if (!silent) showToast(`Buscando imprescindibles de ${trip.name}...`);
       try {
-        const prompt = `Dame los 6 lugares más imprescindibles para visitar en ${trip.name}. Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "title", "category" (Monumento, Museo, Plaza, Parque o Barrio), "price" ("Gratis" o "De pago"), "isFree" (true o false), "reservation" (true o false), "duration" (ej. "1 h"), "description" (1 frase breve), "tips" (1 consejo práctico breve) y "wikiTitle" (nombre exacto del artículo en Wikipedia en español). Sin texto extra.`;
-        const raw = await callGemini(prompt, 'Eres un guía de viajes experto. Responde únicamente con un array JSON válido.');
+        const prompt = `Dame TODOS los lugares verdaderamente imprescindibles para visitar en ${trip.name} (entre 6 y 15 sitios según el tamaño y riqueza turística de la ciudad; no limites artificialmente la lista si merece más). Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "title", "category" (Monumento, Museo, Plaza, Parque o Barrio), "price" ("Gratis" o "De pago"), "isFree" (true o false), "reservation" (true o false), "duration" (ej. "1 h"), "description" (1 frase breve), "tips" (1 consejo práctico breve) y "wikiTitle" (nombre exacto del artículo en Wikipedia en español).`;
+        const raw = await callGemini(prompt, 'Eres un guía de viajes experto. Responde únicamente con un array JSON válido.', null, true);
         const parsed = extractJsonArray(raw);
         if (!parsed.length) throw new Error('Sin resultados');
         trip.recommendations = parsed.map((r, i) => ({
@@ -718,8 +725,7 @@
       if (summary) summary.textContent = val ? '🔑 API Key guardada · Cambiar' : '🔑 Configurar API Key';
       showToast(val ? 'Clave de Gemini guardada' : 'Clave eliminada');
     }
-
-    async function callGemini(prompt, systemInstruction = '', history = null) {
+    async function callGemini(prompt, systemInstruction = '', history = null, expectJson = false) {
       const apiKey = getGeminiApiKey();
       if (!apiKey) throw new Error('NO_API_KEY');
       const models = ['gemini-3.5-flash-lite', 'gemini-3-flash-preview'];
@@ -728,7 +734,8 @@
         : [{ role: 'user', parts: [{ text: prompt }] }];
       const payload = {
         contents,
-        ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {})
+        ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+        ...(expectJson ? { generationConfig: { responseMimeType: 'application/json' } } : {})
       };
       let lastError = 'Error al conectar con Gemini';
       for (const model of models) {
@@ -906,7 +913,7 @@
       showToast('Analizando sitios...');
       try {
         const prompt = `Del siguiente texto, extrae todos los restaurantes, cafeterías, pastelerías, bares o sitios de comida mencionados. Responde SOLO un JSON válido con un array de objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note", "type". Para "type" usa exactamente uno de estos tres valores: "desayuno", "comida" o "merienda" (usa "merienda" para café y dulce/pastelería). Si no hay ninguno, responde [].\n\nTexto:\n${text}`;
-        const raw = await callGemini(prompt, 'Responde únicamente con un array JSON válido.');
+        const raw = await callGemini(prompt, 'Responde únicamente con un array JSON válido.', null, true);
         const parsed = extractJsonArray(raw);
         if (!parsed.length) {
           showToast('No se detectaron sitios para guardar');
@@ -1437,9 +1444,9 @@
       const fetchWithCoords = async (coordsText, isGps) => {
         try {
           const prompt = isGps
-            ? `El usuario está AHORA MISMO en las coordenadas GPS exactas: ${coordsText}. Recomiéndame 5 ${kindLabel} que estén físicamente a menos de 1 km de esas coordenadas (NO uses ninguna otra ciudad). Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional.`
-            : `Recomiéndame 5 ${kindLabel} en ${coordsText}. Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional.`;
-          const raw = await callGemini(prompt, 'Eres un experto gastronómico local. Responde únicamente con un array JSON válido.');
+            ? `El usuario está AHORA MISMO en las coordenadas GPS exactas: ${coordsText}. Recomiéndame 5 ${kindLabel} que estén físicamente a menos de 1 km de esas coordenadas (NO uses ninguna otra ciudad). Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note".`
+            : `Recomiéndame 5 ${kindLabel} en ${coordsText}. Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note".`;
+          const raw = await callGemini(prompt, 'Eres un experto gastronómico local. Responde únicamente con un array JSON válido.', null, true);
           const parsed = extractJsonArray(raw);
           if (!parsed.length) throw new Error('Sin resultados');
           window.__geminiFoodSuggestions = parsed;
