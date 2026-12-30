@@ -50,6 +50,19 @@
       AUD: { label: 'Dólar australiano (AUD)', rate: 1.65, symbol: 'A$' }
     };
 
+    function extractJsonArray(rawText) {
+      if (!rawText) throw new Error('Respuesta vacía');
+      const cleaned = rawText.replace(/```json|```/gi, '').trim();
+      const start = cleaned.indexOf('[');
+      const end = cleaned.lastIndexOf(']');
+      if (start === -1 || end === -1 || end <= start) {
+        throw new Error('No se encontró un array JSON en la respuesta');
+      }
+      const parsed = JSON.parse(cleaned.slice(start, end + 1));
+      if (!Array.isArray(parsed)) throw new Error('El JSON no es un array');
+      return parsed;
+    }
+
     function detectTripCurrency(trip) {
       const name = (trip && trip.name ? trip.name : '').toLowerCase();
       if (/ruman|bucarest|bucharest|cluj|brasov|brașov|timisoara|sibiu/.test(name)) return 'RON';
@@ -288,7 +301,7 @@
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(window.__toastTimer);
-      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
     }
 
     function getTripDayCount(trip) {
@@ -491,6 +504,48 @@
       saveState();
       closeModal();
       renderApp();
+      if (getGeminiApiKey()) {
+        generateTripRecommendations(newTrip.id, true);
+      } else {
+        showToast('Viaje creado. Configura tu API Key para autogenerar sitios.');
+      }
+    }
+
+    async function generateTripRecommendations(tripId, silent = false) {
+      const trip = state.trips.find(t => t.id === tripId) || getActiveTrip();
+      if (!trip) return;
+      if (!getGeminiApiKey()) {
+        showToast('Configura primero tu API Key de Gemini (icono ✨)');
+        openGeminiAssistantModal();
+        return;
+      }
+      if (!silent) showToast(`Buscando imprescindibles de ${trip.name}...`);
+      try {
+        const prompt = `Dame los 6 lugares más imprescindibles para visitar en ${trip.name}. Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "title", "category" (Monumento, Museo, Plaza, Parque o Barrio), "price" ("Gratis" o "De pago"), "isFree" (true o false), "reservation" (true o false), "duration" (ej. "1 h"), "description" (1 frase breve), "tips" (1 consejo práctico breve) y "wikiTitle" (nombre exacto del artículo en Wikipedia en español). Sin texto extra.`;
+        const raw = await callGemini(prompt, 'Eres un guía de viajes experto. Responde únicamente con un array JSON válido.');
+        const parsed = extractJsonArray(raw);
+        if (!parsed.length) throw new Error('Sin resultados');
+        trip.recommendations = parsed.map((r, i) => ({
+          id: `${trip.id}-rec-${Date.now()}-${i}`,
+          title: r.title || 'Lugar',
+          category: r.category || 'Monumento',
+          price: r.price || (r.isFree ? 'Gratis' : 'De pago'),
+          isFree: !!r.isFree,
+          reservation: !!r.reservation,
+          duration: r.duration || '1 h',
+          description: r.description || '',
+          tips: r.tips || '',
+          wikiTitle: r.wikiTitle || r.title || '',
+          wikiLang: 'es',
+          photo: ''
+        }));
+        saveState();
+        renderApp();
+        showToast(`✨ ${trip.recommendations.length} imprescindibles cargados para ${trip.name}`);
+        hydrateRecommendationPhotos(trip);
+      } catch (e) {
+        if (!silent) showToast('No se pudieron generar los recomendados. Revisa tu clave o conexión.');
+      }
     }
 
     function confirmDeleteTrip() {
@@ -666,6 +721,7 @@
 
     async function callGemini(prompt, systemInstruction = '', history = null) {
       const apiKey = getGeminiApiKey();
+      if (!apiKey) throw new Error('NO_API_KEY');
       const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
       const contents = Array.isArray(history) && history.length
         ? history
@@ -804,7 +860,7 @@
         window.__geminiHistory.pop();
         window.__lastGeminiReply = '';
         renderGeminiHistory();
-        showToast('Error al conectar con Gemini');
+        showToast(e.message === 'NO_API_KEY' ? 'Configura tu API Key abajo' : 'Error al conectar con Gemini');
       } finally {
         btn.disabled = false;
         btn.textContent = 'Enviar a Gemini';
@@ -835,9 +891,8 @@
       try {
         const prompt = `Del siguiente texto, extrae todos los restaurantes, cafeterías, pastelerías, bares o sitios de comida mencionados. Responde SOLO un JSON válido con un array de objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note", "type". Para "type" usa exactamente uno de estos tres valores: "desayuno", "comida" o "merienda" (usa "merienda" para café y dulce/pastelería). Si no hay ninguno, responde [].\n\nTexto:\n${text}`;
         const raw = await callGemini(prompt, 'Responde únicamente con un array JSON válido.');
-        const cleaned = raw.replace(/```json|```/g, '').trim();
-        const parsed = JSON.parse(cleaned);
-        if (!Array.isArray(parsed) || !parsed.length) {
+        const parsed = extractJsonArray(raw);
+        if (!parsed.length) {
           showToast('No se detectaron sitios para guardar');
           return;
         }
@@ -1352,6 +1407,11 @@
       if (!trip) return;
       const box = document.getElementById('gemini-food-results');
       if (!box) return;
+      if (!getGeminiApiKey()) {
+        box.innerHTML = `<div class="rounded-2xl bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-700 dark:text-amber-300 font-semibold text-center">Configura primero tu API Key de Gemini pulsando el icono ✨ arriba.</div>`;
+        return;
+      }
+      box.innerHTML = `<div class="rounded-2xl bg-slate-100 dark:bg-slate-800 p-4 text-xs font-semibold text-center animate-pulse">📍 Buscando sitios reales cerca de ti...</div>`;
       const kindMap = {
         restaurantes: 'restaurantes reales y bien valorados para comer o cenar',
         cafe: 'cafeterías, pastelerías o panaderías reales y bien valoradas para tomar un café y un bollo o merendar',
@@ -1361,16 +1421,15 @@
       const fetchWithCoords = async (coordsText, isGps) => {
         try {
           const prompt = isGps
-            ? `El usuario está AHORA MISMO en las coordenadas GPS exactas: ${coordsText}. Recomiéndame 5 ${kindLabel} que estén físicamente a menos de 1 km de esas coordenadas (NO uses ninguna otra ciudad). Responde SOLO un JSON válido con un array de objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional ni markdown.`
-            : `Recomiéndame 5 ${kindLabel} en ${coordsText}. Responde SOLO un JSON válido con un array de objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional ni markdown.`;
+            ? `El usuario está AHORA MISMO en las coordenadas GPS exactas: ${coordsText}. Recomiéndame 5 ${kindLabel} que estén físicamente a menos de 1 km de esas coordenadas (NO uses ninguna otra ciudad). Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional.`
+            : `Recomiéndame 5 ${kindLabel} en ${coordsText}. Responde SOLO un array JSON válido con objetos que tengan exactamente estas claves: "name", "zone", "price", "rating", "note". Sin texto adicional.`;
           const raw = await callGemini(prompt, 'Eres un experto gastronómico local. Responde únicamente con un array JSON válido.');
-          const cleaned = raw.replace(/```json|```/g, '').trim();
-          const parsed = JSON.parse(cleaned);
-          if (!Array.isArray(parsed) || !parsed.length) throw new Error('Formato inválido');
+          const parsed = extractJsonArray(raw);
+          if (!parsed.length) throw new Error('Sin resultados');
           window.__geminiFoodSuggestions = parsed;
           renderGeminiFoodSuggestions(trip);
         } catch (e) {
-          box.innerHTML = `<div class="rounded-2xl bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-600 font-semibold text-center">No se pudieron obtener recomendaciones. Revisa tu conexión o la clave de Gemini.</div>`;
+          box.innerHTML = `<div class="rounded-2xl bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-600 font-semibold text-center">No se pudieron obtener recomendaciones. Pulsa de nuevo o revisa tu conexión/API Key.</div>`;
         }
       };
 
@@ -1522,9 +1581,9 @@
           content = `
             <div class="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-800 p-6 text-center space-y-3">
               <p class="text-sm font-bold">Aún no hay sitios recomendados para ${escapeHtml(trip.name)}.</p>
+              <button onclick="generateTripRecommendations('${trip.id}')" class="w-full py-2.5 rounded-xl bg-teal-600 text-white text-xs font-bold">✨ Generar recomendados con Gemini</button>
               <div class="flex gap-2 justify-center pt-1">
                 <button onclick="openMapsUrl('que ver en ${escapeHtml(trip.name)}')" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-bold text-slate-600 dark:text-slate-300">Google Maps</button>
-                <button onclick="openGeminiAssistantModal('Dame los 8 imprescindibles que no me puedo perder en ${escapeHtml(trip.name)} con consejo práctico real y si conviene reservar entrada.')" class="px-3 py-1.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-[11px] font-bold text-teal-700 dark:text-teal-300">✨ Preguntar a Gemini</button>
               </div>
             </div>`;
         } else {
@@ -1556,7 +1615,7 @@
                   </div>`;
               }).join('')}
               <button onclick="openMapsUrl('que ver en ${escapeHtml(trip.name)}')" class="w-full py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300">🔍 Ver más imprescindibles en Google Maps</button>
-              <button onclick="openGeminiAssistantModal('Dame los 8 imprescindibles que no me puedo perder en ${escapeHtml(trip.name)} con consejo práctico real y si conviene reservar entrada.')" class="w-full py-2.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-xs font-bold text-teal-700 dark:text-teal-300">✨ Preguntar imprescindibles a Gemini</button>
+              <button onclick="generateTripRecommendations('${trip.id}')" class="w-full py-2.5 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-xs font-bold text-teal-700 dark:text-teal-300">✨ Regenerar recomendados con Gemini</button>
             </div>`;
         }
       } else {
