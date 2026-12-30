@@ -301,7 +301,7 @@
       el.textContent = msg;
       el.classList.remove('hidden');
       clearTimeout(window.__toastTimer);
-      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 3200);
     }
 
     function getTripDayCount(trip) {
@@ -544,7 +544,7 @@
         showToast(`✨ ${trip.recommendations.length} imprescindibles cargados para ${trip.name}`);
         hydrateRecommendationPhotos(trip);
       } catch (e) {
-        if (!silent) showToast('No se pudieron generar los recomendados. Revisa tu clave o conexión.');
+        if (!silent) showToast('Error: ' + (e.message || 'No se pudieron generar los recomendados.'));
       }
     }
 
@@ -700,7 +700,7 @@
 
     function getGeminiApiKey() {
       try {
-        return localStorage.getItem(GEMINI_KEY_STORAGE) || '';
+        return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
       } catch (e) {
         return '';
       }
@@ -722,7 +722,7 @@
     async function callGemini(prompt, systemInstruction = '', history = null) {
       const apiKey = getGeminiApiKey();
       if (!apiKey) throw new Error('NO_API_KEY');
-      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+      const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
       const contents = Array.isArray(history) && history.length
         ? history
         : [{ role: 'user', parts: [{ text: prompt }] }];
@@ -736,6 +736,10 @@
         body: JSON.stringify(payload)
       });
       const data = await res.json();
+      if (!res.ok || data.error) {
+        const msg = (data && data.error && data.error.message) ? data.error.message : `HTTP ${res.status}`;
+        throw new Error(msg);
+      }
       const text = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts && data.candidates[0].content.parts[0] && data.candidates[0].content.parts[0].text;
       if (!text) throw new Error('Sin respuesta de Gemini');
       return text;
@@ -860,7 +864,7 @@
         window.__geminiHistory.pop();
         window.__lastGeminiReply = '';
         renderGeminiHistory();
-        showToast(e.message === 'NO_API_KEY' ? 'Configura tu API Key abajo' : 'Error al conectar con Gemini');
+        showToast(e.message === 'NO_API_KEY' ? 'Configura tu API Key abajo' : 'Error: ' + e.message);
       } finally {
         btn.disabled = false;
         btn.textContent = 'Enviar a Gemini';
@@ -1429,7 +1433,7 @@
           window.__geminiFoodSuggestions = parsed;
           renderGeminiFoodSuggestions(trip);
         } catch (e) {
-          box.innerHTML = `<div class="rounded-2xl bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-600 font-semibold text-center">No se pudieron obtener recomendaciones. Pulsa de nuevo o revisa tu conexión/API Key.</div>`;
+          box.innerHTML = `<div class="rounded-2xl bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-600 font-semibold text-center">Error: ${escapeHtml(e.message || 'No se pudieron obtener recomendaciones.')}</div>`;
         }
       };
 
